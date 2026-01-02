@@ -36,7 +36,7 @@ function App() {
   const [selectedFile, setSelectedFile] = useState<FileInfo | null>(null);
   const [activeTab, setActiveTab] = useState(0);
 
-  const handleFileSelect = (caseId: string, file: FileInfo) => {
+  const handleFileSelect = (_caseId: string, file: FileInfo) => {
     setSelectedFile(file);
     // Ensure we're on the Cases tab when selecting a file
     setActiveTab(0);

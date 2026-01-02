@@ -21,8 +21,6 @@ import {
   Select,
   MenuItem,
   Alert,
-  Divider,
-  Tooltip,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -67,7 +65,14 @@ export function StudyBuilder({ selectedCase }: StudyBuilderProps) {
 
   const updateParameter = (index: number, field: keyof ParameterVariation, value: unknown) => {
     const updated = [...parameters];
-    (updated[index] as Record<string, unknown>)[field] = value;
+    const param = updated[index];
+    if (field === 'file_path' || field === 'key_path') {
+      (param as { [K in typeof field]: string })[field] = value as string;
+    } else if (field === 'values') {
+      param.values = value as unknown[];
+    } else if (field === 'range_start' || field === 'range_end' || field === 'range_steps') {
+      (param as { [K in typeof field]?: number })[field] = value as number;
+    }
     setParameters(updated);
   };
 
