@@ -77,3 +77,17 @@ export async function createStudy(study: StudyDefinition): Promise<StudyResult> 
   const response = await api.post<StudyResult>('/studies', study);
   return response.data;
 }
+
+// Insert content into a dictionary file
+export async function insertContent(
+  caseId: string,
+  filePath: string,
+  targetBlock: string,
+  content: string
+): Promise<FileContent> {
+  const response = await api.post<FileContent>(`/cases/${caseId}/files/${filePath}/insert`, {
+    target_block: targetBlock,
+    content,
+  });
+  return response.data;
+}

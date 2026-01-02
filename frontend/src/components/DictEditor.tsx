@@ -16,10 +16,18 @@ import {
   Tabs,
   Tab,
   Paper,
+  Snackbar,
 } from '@mui/material';
-import { ExpandMore as ExpandMoreIcon, Save as SaveIcon } from '@mui/icons-material';
+import {
+  ExpandMore as ExpandMoreIcon,
+  Save as SaveIcon,
+  Undo as RevertIcon,
+} from '@mui/icons-material';
 import type { FileInfo, FileContent } from '../types';
-import { getFile, updateFile } from '../api/client';
+import { getFile, updateFile, insertContent } from '../api/client';
+import { getTemplatesForFile, type Template, type TemplateCategory } from '../templates';
+import { InsertMenu } from './InsertMenu';
+import { InsertDialog } from './InsertDialog';
 
 interface DictEditorProps {
   caseId: string;
@@ -48,9 +56,17 @@ export function DictEditor({ caseId, file }: DictEditorProps) {
   const [modified, setModified] = useState<Record<string, string>>({});
   const [tabValue, setTabValue] = useState(0);
 
+  // Template insertion state
+  const [templateCategories, setTemplateCategories] = useState<TemplateCategory[]>([]);
+  const [selectedTemplate, setSelectedTemplate] = useState<Template | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [snackbarOpen, setSnackbarOpen] = useState(false);
+  const [snackbarMessage, setSnackbarMessage] = useState('');
+
   useEffect(() => {
     if (!file || !caseId) {
       setContent(null);
+      setTemplateCategories([]);
       return;
     }
 
@@ -61,6 +77,11 @@ export function DictEditor({ caseId, file }: DictEditorProps) {
       try {
         const data = await getFile(caseId, file.path);
         setContent(data);
+
+        // Get templates for this file type
+        const objectName = (data.content._header as Record<string, unknown>)?.object as string | undefined;
+        const categories = getTemplatesForFile(file.path, objectName);
+        setTemplateCategories(categories);
       } catch (err) {
         setError('Failed to load file');
         console.error(err);
@@ -90,12 +111,57 @@ export function DictEditor({ caseId, file }: DictEditorProps) {
       const data = await getFile(caseId, file.path);
       setContent(data);
       setModified({});
+      showSnackbar('Changes saved');
     } catch (err) {
       setError('Failed to save changes');
       console.error(err);
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleRevert = async () => {
+    if (!file || !caseId) return;
+    setModified({});
+    // Reload from disk
+    try {
+      const data = await getFile(caseId, file.path);
+      setContent(data);
+      showSnackbar('Reverted to saved version');
+    } catch (err) {
+      setError('Failed to reload file');
+    }
+  };
+
+  const handleTemplateSelect = (template: Template) => {
+    setSelectedTemplate(template);
+    setDialogOpen(true);
+  };
+
+  const handleInsert = async (template: Template, generatedContent: string) => {
+    if (!file || !caseId) return;
+
+    setDialogOpen(false);
+    setSaving(true);
+
+    try {
+      await insertContent(caseId, file.path, template.targetBlock, generatedContent);
+      // Reload the file
+      const data = await getFile(caseId, file.path);
+      setContent(data);
+      showSnackbar(`Inserted ${template.label}`);
+    } catch (err) {
+      setError('Failed to insert content');
+      console.error(err);
+    } finally {
+      setSaving(false);
+      setSelectedTemplate(null);
+    }
+  };
+
+  const showSnackbar = (message: string) => {
+    setSnackbarMessage(message);
+    setSnackbarOpen(true);
   };
 
   if (!file) {
@@ -117,7 +183,7 @@ export function DictEditor({ caseId, file }: DictEditorProps) {
   if (error) {
     return (
       <Box sx={{ p: 2 }}>
-        <Alert severity="error">{error}</Alert>
+        <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>
       </Box>
     );
   }
@@ -127,14 +193,24 @@ export function DictEditor({ caseId, file }: DictEditorProps) {
   }
 
   const hasModifications = Object.keys(modified).length > 0;
+  const hasTemplates = templateCategories.length > 0;
 
   return (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       {/* Header */}
-      <Box sx={{ display: 'flex', alignItems: 'center', p: 1, borderBottom: 1, borderColor: 'divider' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', p: 1, gap: 1, borderBottom: 1, borderColor: 'divider' }}>
         <Typography variant="subtitle1" sx={{ flexGrow: 1, fontFamily: 'monospace' }}>
           {file.path}
         </Typography>
+        <Button
+          variant="outlined"
+          size="small"
+          startIcon={<RevertIcon />}
+          onClick={handleRevert}
+          disabled={!hasModifications || saving}
+        >
+          Revert
+        </Button>
         <Button
           variant="contained"
           size="small"
@@ -145,6 +221,20 @@ export function DictEditor({ caseId, file }: DictEditorProps) {
           {saving ? 'Saving...' : 'Save'}
         </Button>
       </Box>
+
+      {/* Insert Toolbar - only shown for supported file types */}
+      {hasTemplates && (
+        <Box sx={{ display: 'flex', gap: 1, p: 1, borderBottom: 1, borderColor: 'divider', bgcolor: 'grey.50' }}>
+          {templateCategories.map((category) => (
+            <InsertMenu
+              key={category.id}
+              category={category}
+              onSelect={handleTemplateSelect}
+              disabled={saving}
+            />
+          ))}
+        </Box>
+      )}
 
       {/* Tabs */}
       <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
@@ -184,6 +274,25 @@ export function DictEditor({ caseId, file }: DictEditorProps) {
           {content.raw}
         </Paper>
       </TabPanel>
+
+      {/* Insert Dialog */}
+      <InsertDialog
+        open={dialogOpen}
+        template={selectedTemplate}
+        onClose={() => {
+          setDialogOpen(false);
+          setSelectedTemplate(null);
+        }}
+        onInsert={handleInsert}
+      />
+
+      {/* Snackbar for feedback */}
+      <Snackbar
+        open={snackbarOpen}
+        autoHideDuration={3000}
+        onClose={() => setSnackbarOpen(false)}
+        message={snackbarMessage}
+      />
     </Box>
   );
 }
